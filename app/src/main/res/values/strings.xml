@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Coin Exchange</string>
+    <string name="exchange_logo">Exchange logo</string>
+    <string name="back">Back</string>
+    <string name="retry">Retry</string>
+</resources>
+
