@@ -25,31 +25,46 @@ fun AsyncExchangeLogo(
     fallbackText: String,
     modifier: Modifier = Modifier,
 ) {
-    val painter = rememberAsyncImagePainter(model = logoUrl)
+    val normalizedLogoUrl = logoUrl.takeIf { it.isNotBlank() }
+    val painter = rememberAsyncImagePainter(model = normalizedLogoUrl)
 
-    if (painter.state is AsyncImagePainter.State.Success) {
-        Image(
-            painter = painter,
-            contentDescription = stringResource(R.string.exchange_logo),
-            contentScale = ContentScale.Crop,
-            modifier = modifier
-                .size(56.dp)
-                .clip(CircleShape),
-        )
-    } else {
-        Surface(
-            tonalElevation = 4.dp,
-            shape = CircleShape,
-            modifier = modifier.size(56.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = fallbackText.take(2).uppercase(),
-                    style = MaterialTheme.typography.titleMedium,
-                    textAlign = TextAlign.Center,
+    Box(modifier = modifier.size(56.dp)) {
+        when {
+            normalizedLogoUrl == null || painter.state is AsyncImagePainter.State.Error -> {
+                LogoFallback(fallbackText = fallbackText)
+            }
+
+            painter.state is AsyncImagePainter.State.Success -> {
+                Image(
+                    painter = painter,
+                    contentDescription = stringResource(R.string.exchange_logo),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape),
                 )
+            }
+
+            else -> {
+                SkeletonBlock(modifier = Modifier.size(56.dp))
             }
         }
     }
 }
 
+@Composable
+private fun LogoFallback(fallbackText: String) {
+    Surface(
+        tonalElevation = 4.dp,
+        shape = CircleShape,
+        modifier = Modifier.size(56.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = fallbackText.take(2).uppercase(),
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
