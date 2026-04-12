@@ -1,5 +1,7 @@
 package com.coinexchange.data
 
+import com.coinexchange.data.connectivity.AlwaysOnlineNetworkMonitor
+import com.coinexchange.data.connectivity.NetworkMonitor
 import com.coinexchange.data.network.CoinMarketCapService
 import com.coinexchange.data.network.ExchangeAssetsResponseDto
 import com.coinexchange.data.network.ExchangeInfoResponseDto
@@ -8,20 +10,46 @@ import com.coinexchange.model.ExchangeAsset
 import com.coinexchange.model.ExchangeDetail
 
 interface ExchangeRepository {
-    suspend fun getExchanges(limit: Int = DEFAULT_LIMIT): List<Exchange>
-    suspend fun getExchangeDetail(exchangeId: Int): ExchangeDetail
+    suspend fun getExchanges(
+        page: Int = FIRST_PAGE,
+        pageSize: Int = DEFAULT_PAGE_SIZE,
+        forceRefresh: Boolean = false,
+    ): List<Exchange>
+
+    suspend fun getExchangeDetail(
+        exchangeId: Int,
+        forceRefresh: Boolean = false,
+    ): ExchangeDetail
 
     companion object {
-        const val DEFAULT_LIMIT = 20
+        const val FIRST_PAGE = 1
+        const val DEFAULT_PAGE_SIZE = 20
     }
 }
 
 class ExchangeRepositoryImpl(
     private val service: CoinMarketCapService,
+    private val networkMonitor: NetworkMonitor = AlwaysOnlineNetworkMonitor,
+    private val cache: ExchangeMemoryCache = ExchangeMemoryCache(),
 ) : ExchangeRepository {
 
-    override suspend fun getExchanges(limit: Int): List<Exchange> {
-        val listings = service.getExchangeListings(limit = limit)
+    override suspend fun getExchanges(
+        page: Int,
+        pageSize: Int,
+        forceRefresh: Boolean,
+    ): List<Exchange> {
+        if (!forceRefresh) {
+            cache.getExchangePage(page)?.let { return it }
+        } else if (page == ExchangeRepository.FIRST_PAGE) {
+            cache.clearExchangePages()
+        }
+
+        ensureOnline()
+
+        val listings = service.getExchangeListings(
+            start = page.toApiStart(pageSize),
+            limit = pageSize,
+        )
         val exchanges = listings.data.map { it.toExchange() }
         if (exchanges.isEmpty()) return exchanges
 
@@ -33,17 +61,37 @@ class ExchangeRepositoryImpl(
                 date_launched = detail?.dateLaunched ?: exchange.date_launched,
                 spot_volume_usd = detail?.spotVolumeUsd ?: exchange.spot_volume_usd,
             )
+        }.also {
+            cache.putExchangePage(page, it)
+            it.mapNotNull { exchange -> exchange.detail?.let { detail -> exchange.id to detail } }
+                .forEach { (exchangeId, detail) -> cache.putExchangeDetail(exchangeId, detail) }
         }
     }
 
-    override suspend fun getExchangeDetail(exchangeId: Int): ExchangeDetail {
+    override suspend fun getExchangeDetail(
+        exchangeId: Int,
+        forceRefresh: Boolean,
+    ): ExchangeDetail {
+        if (!forceRefresh) {
+            cache.getExchangeDetail(exchangeId)?.takeIf { it.assets.isNotEmpty() }?.let { return it }
+        }
+
+        ensureOnline()
+
         val info = service.getExchangeInfo(exchangeId.toString())
             .data[exchangeId.toString()]
-            ?: error("Exchange info not found for id=$exchangeId")
+            ?: throw AppException.NotFound
         val assets = service.getExchangeAssets(exchangeId).data.mapNotNull { it.toExchangeAssetOrNull() }
-        return info.toExchangeDetail(assets)
+        return info.toExchangeDetail(assets).also { cache.putExchangeDetail(exchangeId, it) }
+    }
+
+    private fun ensureOnline() {
+        if (!networkMonitor.isOnlineNow()) throw AppException.NoInternet
     }
 }
+
+private fun Int.toApiStart(pageSize: Int): Int =
+    ((coerceAtLeast(ExchangeRepository.FIRST_PAGE) - 1) * pageSize) + 1
 
 private fun com.coinexchange.data.network.ExchangeListingsResponseDto.ExchangeListingDto.toExchange(): Exchange = Exchange(
     id = id,

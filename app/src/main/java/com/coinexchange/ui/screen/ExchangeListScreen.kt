@@ -1,6 +1,7 @@
 package com.coinexchange.ui.screen
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,28 +15,33 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.coinexchange.model.Exchange
-import com.coinexchange.ui.UiState
-import com.coinexchange.ui.components.AsyncExchangeLogo
 import com.coinexchange.ui.components.ErrorView
+import com.coinexchange.ui.components.AsyncExchangeLogo
 import com.coinexchange.ui.components.SkeletonBlock
 import com.coinexchange.ui.format.asReadableDate
 import com.coinexchange.ui.format.asUsd
+import com.coinexchange.ui.viewmodel.ExchangeListUiState
 import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun ExchangeListScreen(
-    uiState: StateFlow<UiState<List<Exchange>>>,
+    uiState: StateFlow<ExchangeListUiState>,
     onRetry: () -> Unit,
+    onLoadMore: () -> Unit,
     onExchangeClick: (Int) -> Unit,
 ) {
     val state by uiState.collectAsState()
@@ -53,12 +59,17 @@ fun ExchangeListScreen(
             }
         },
     ) { innerPadding ->
-        when (state) {
-            UiState.Loading -> ExchangeListSkeleton(innerPadding = innerPadding)
-            is UiState.Error -> ErrorView(message = (state as UiState.Error).message, onRetry = onRetry)
-            is UiState.Success -> ExchangeListContent(
-                exchanges = (state as UiState.Success<List<Exchange>>).data,
+        when {
+            state.isInitialLoading -> ExchangeListSkeleton(innerPadding = innerPadding)
+            state.errorMessage != null && state.exchanges.isEmpty() -> ErrorView(
+                message = state.errorMessage.orEmpty(),
+                onRetry = onRetry,
+            )
+            else -> ExchangeListContent(
+                state = state,
                 innerPadding = innerPadding,
+                onRetry = onRetry,
+                onLoadMore = onLoadMore,
                 onExchangeClick = onExchangeClick,
             )
         }
@@ -67,8 +78,10 @@ fun ExchangeListScreen(
 
 @Composable
 private fun ExchangeListContent(
-    exchanges: List<Exchange>,
+    state: ExchangeListUiState,
     innerPadding: PaddingValues,
+    onRetry: () -> Unit,
+    onLoadMore: () -> Unit,
     onExchangeClick: (Int) -> Unit,
 ) {
     LazyColumn(
@@ -78,7 +91,19 @@ private fun ExchangeListContent(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        items(exchanges, key = Exchange::id) { exchange ->
+        if (state.isOffline) {
+            item(key = "offline-banner") {
+                OfflineBanner()
+            }
+        }
+
+        state.errorMessage?.takeIf { state.exchanges.isNotEmpty() }?.let { message ->
+            item(key = "inline-error") {
+                InlineError(message = message, onRetry = onRetry)
+            }
+        }
+
+        items(state.exchanges, key = Exchange::id) { exchange ->
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -110,6 +135,80 @@ private fun ExchangeListContent(
                     }
                 }
             }
+        }
+
+        item(key = "pagination-footer") {
+            PaginationFooter(
+                isLoading = state.isLoadingMore,
+                canLoadMore = state.canLoadMore,
+                onLoadMore = onLoadMore,
+            )
+        }
+    }
+}
+
+@Composable
+private fun OfflineBanner() {
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = "Sem conexão. Mostrando dados salvos quando disponíveis.",
+            modifier = Modifier.padding(14.dp),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+}
+
+@Composable
+private fun InlineError(
+    message: String,
+    onRetry: () -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = message,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Button(onClick = onRetry) {
+                Text(text = "Tentar novamente")
+            }
+        }
+    }
+}
+
+@Composable
+private fun PaginationFooter(
+    isLoading: Boolean,
+    canLoadMore: Boolean,
+    onLoadMore: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            isLoading -> CircularProgressIndicator()
+            canLoadMore -> Button(onClick = onLoadMore) {
+                Text(text = "Carregar mais exchanges")
+            }
+            else -> Text(
+                text = "Você chegou ao fim da lista carregada.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
     }
 }

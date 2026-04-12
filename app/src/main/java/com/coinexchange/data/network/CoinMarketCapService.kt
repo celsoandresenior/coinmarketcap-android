@@ -7,6 +7,7 @@ import retrofit2.http.Query
 interface CoinMarketCapService {
     @GET("v1/exchange/map")
     suspend fun getExchangeListings(
+        @Query("start") start: Int,
         @Query("limit") limit: Int,
         @Query("sort") sort: String = "volume_24h",
     ): ExchangeListingsResponseDto

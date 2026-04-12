@@ -25,11 +25,15 @@ fun CoinExchangeApp(appContainer: AppContainer) {
     ) {
         composable(ExchangeDestination.ExchangeList.route) {
             val viewModel: ExchangeListViewModel = viewModel(
-                factory = ExchangeViewModelFactory(appContainer.exchangeRepository),
+                factory = ExchangeViewModelFactory(
+                    repository = appContainer.exchangeRepository,
+                    networkMonitor = appContainer.networkMonitor,
+                ),
             )
             ExchangeListScreen(
                 uiState = viewModel.uiState,
                 onRetry = viewModel::loadExchanges,
+                onLoadMore = viewModel::loadNextPage,
                 onExchangeClick = { exchangeId ->
                     navController.navigate(ExchangeDestination.ExchangeDetail.createRoute(exchangeId))
                 },

@@ -1,6 +1,8 @@
 package com.coinexchange.data
 
+import android.content.Context
 import com.coinexchange.BuildConfig
+import com.coinexchange.data.connectivity.AndroidNetworkMonitor
 import com.coinexchange.data.network.ApiKeyInterceptor
 import com.coinexchange.data.network.CoinMarketCapService
 import okhttp3.OkHttpClient
@@ -8,9 +10,13 @@ import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 
-class AppContainer {
+class AppContainer(context: Context) {
     private val loggingInterceptor = HttpLoggingInterceptor().apply {
-        level = HttpLoggingInterceptor.Level.BODY
+        level = if (BuildConfig.DEBUG) {
+            HttpLoggingInterceptor.Level.BODY
+        } else {
+            HttpLoggingInterceptor.Level.NONE
+        }
     }
 
     private val httpClient = OkHttpClient.Builder()
@@ -25,8 +31,12 @@ class AppContainer {
         .build()
 
     private val coinMarketCapService = retrofit.create(CoinMarketCapService::class.java)
+    val networkMonitor = AndroidNetworkMonitor(context)
 
-    val exchangeRepository: ExchangeRepository = ExchangeRepositoryImpl(coinMarketCapService)
+    val exchangeRepository: ExchangeRepository = ExchangeRepositoryImpl(
+        service = coinMarketCapService,
+        networkMonitor = networkMonitor,
+    )
 
     private companion object {
         const val BASE_URL = "https://pro-api.coinmarketcap.com/"
